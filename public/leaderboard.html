@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>星际快递员 - 排行榜</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="stars" id="stars"></div>
+  
+  <nav class="navbar">
+    <div class="container">
+      <div class="navbar-brand">星际快递员</div>
+      <div class="navbar-nav">
+        <a href="home.html">主页</a>
+        <a href="leaderboard.html" class="active">排行榜</a>
+        <div class="user-info">
+          <span class="user-name" id="userName">用户</span>
+          <button class="btn-logout" id="logoutBtn">退出登录</button>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <div class="leaderboard-container">
+    <h1>排行榜 - Top 10</h1>
+    
+    <div class="leaderboard-table">
+      <table>
+        <thead>
+          <tr>
+            <th>排名</th>
+            <th>玩家</th>
+            <th>称号</th>
+            <th>等级</th>
+            <th>配送次数</th>
+          </tr>
+        </thead>
+        <tbody id="leaderboardBody">
+          <tr>
+            <td colspan="5" class="loading">加载中...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '';
+    const token = localStorage.getItem('token');
+    
+    if (!token) {
+      window.location.href = 'index.html';
+    }
+
+    function createStars() {
+      const starsContainer = document.getElementById('stars');
+      for (let i = 0; i < 100; i++) {
+        const star = document.createElement('div');
+        star.className = 'star';
+        star.style.left = Math.random() * 100 + '%';
+        star.style.top = Math.random() * 100 + '%';
+        star.style.width = Math.random() * 3 + 1 + 'px';
+        star.style.height = star.style.width;
+        star.style.animationDelay = Math.random() * 2 + 's';
+        starsContainer.appendChild(star);
+      }
+    }
+
+    createStars();
+
+    async function loadUserInfo() {
+      try {
+        const response = await fetch(`${API_BASE}/api/user`, {
+          headers: {
+            'Authorization': `Bearer ${token}`
+          }
+        });
+        
+        if (!response.ok) {
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          window.location.href = 'index.html';
+          return;
+        }
+        
+        const user = await response.json();
+        document.getElementById('userName').textContent = user.username;
+      } catch (error) {
+        console.error('加载用户信息失败:', error);
+        const savedUser = localStorage.getItem('user');
+        if (savedUser) {
+          const user = JSON.parse(savedUser);
+          document.getElementById('userName').textContent = user.username;
+        }
+      }
+    }
+
+    async function loadLeaderboard() {
+      try {
+        const response = await fetch(`${API_BASE}/api/leaderboard`);
+        const leaderboard = await response.json();
+        
+        const tbody = document.getElementById('leaderboardBody');
+        
+        if (leaderboard.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: #aaa;">暂无数据</td></tr>';
+          return;
+        }
+        
+        tbody.innerHTML = leaderboard.map((player, index) => {
+          let rankClass = '';
+          let rankDisplay = index + 1;
+          if (index === 0) rankClass = 'rank-1';
+          else if (index === 1) rankClass = 'rank-2';
+          else if (index === 2) rankClass = 'rank-3';
+          
+          return `
+            <tr>
+              <td>
+                <span class="rank-badge ${rankClass}">${rankDisplay}</span>
+              </td>
+              <td class="username">${player.username}</td>
+              <td><span class="title-badge-small">${player.title}</span></td>
+              <td class="level">Lv.${player.level}</td>
+              <td class="deliveries">${player.deliveries} 次</td>
+            </tr>
+          `;
+        }).join('');
+        
+      } catch (error) {
+        console.error('加载排行榜失败:', error);
+        document.getElementById('leaderboardBody').innerHTML = 
+          '<tr><td colspan="5" style="text-align: center; color: #ff4d4d;">加载失败</td></tr>';
+      }
+    }
+
+    loadUserInfo();
+    loadLeaderboard();
+
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      window.location.href = 'index.html';
+    });
+  </script>
+</body>
+</html>
