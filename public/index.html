@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>星际快递员 - 登录</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="stars" id="stars"></div>
+  
+  <div class="auth-container">
+    <div class="auth-box">
+      <h1>星际快递员</h1>
+      <p class="subtitle">征服银河，使命必达</p>
+      
+      <div id="errorMessage" class="error-message hidden"></div>
+      
+      <form id="loginForm">
+        <div class="form-group">
+          <label for="loginUsername">用户名</label>
+          <input type="text" id="loginUsername" placeholder="请输入用户名" required>
+        </div>
+        <div class="form-group">
+          <label for="loginPassword">密码</label>
+          <input type="password" id="loginPassword" placeholder="请输入密码" required>
+        </div>
+        <button type="submit" class="btn btn-primary">登录</button>
+      </form>
+      
+      <form id="registerForm" class="hidden">
+        <div class="form-group">
+          <label for="registerUsername">用户名</label>
+          <input type="text" id="registerUsername" placeholder="请输入用户名" required>
+        </div>
+        <div class="form-group">
+          <label for="registerPassword">密码</label>
+          <input type="password" id="registerPassword" placeholder="请输入密码" required>
+        </div>
+        <div class="form-group">
+          <label for="confirmPassword">确认密码</label>
+          <input type="password" id="confirmPassword" placeholder="请再次输入密码" required>
+        </div>
+        <button type="submit" class="btn btn-primary">注册</button>
+      </form>
+      
+      <div class="switch-form">
+        <span id="switchText">还没有账号？</span>
+        <a id="switchButton" href="#">立即注册</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '';
+    let isLoginMode = true;
+
+    function createStars() {
+      const starsContainer = document.getElementById('stars');
+      for (let i = 0; i < 100; i++) {
+        const star = document.createElement('div');
+        star.className = 'star';
+        star.style.left = Math.random() * 100 + '%';
+        star.style.top = Math.random() * 100 + '%';
+        star.style.width = Math.random() * 3 + 1 + 'px';
+        star.style.height = star.style.width;
+        star.style.animationDelay = Math.random() * 2 + 's';
+        starsContainer.appendChild(star);
+      }
+    }
+
+    createStars();
+
+    const loginForm = document.getElementById('loginForm');
+    const registerForm = document.getElementById('registerForm');
+    const switchButton = document.getElementById('switchButton');
+    const switchText = document.getElementById('switchText');
+    const errorMessage = document.getElementById('errorMessage');
+
+    function showError(message) {
+      errorMessage.textContent = message;
+      errorMessage.classList.remove('hidden');
+      setTimeout(() => {
+        errorMessage.classList.add('hidden');
+      }, 3000);
+    }
+
+    function switchForm() {
+      isLoginMode = !isLoginMode;
+      if (isLoginMode) {
+        loginForm.classList.remove('hidden');
+        registerForm.classList.add('hidden');
+        switchText.textContent = '还没有账号？';
+        switchButton.textContent = '立即注册';
+      } else {
+        loginForm.classList.add('hidden');
+        registerForm.classList.remove('hidden');
+        switchText.textContent = '已有账号？';
+        switchButton.textContent = '立即登录';
+      }
+    }
+
+    switchButton.addEventListener('click', (e) => {
+      e.preventDefault();
+      switchForm();
+    });
+
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      
+      const username = document.getElementById('loginUsername').value.trim();
+      const password = document.getElementById('loginPassword').value;
+      
+      if (!username || !password) {
+        showError('请填写用户名和密码');
+        return;
+      }
+      
+      try {
+        const response = await fetch(`${API_BASE}/api/login`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ username, password })
+        });
+        
+        const data = await response.json();
+        
+        if (!response.ok) {
+          showError(data.message || '登录失败');
+          return;
+        }
+        
+        localStorage.setItem('token', data.token);
+        localStorage.setItem('user', JSON.stringify(data.user));
+        window.location.href = 'home.html';
+      } catch (error) {
+        showError('网络错误，请稍后重试');
+        console.error('Login error:', error);
+      }
+    });
+
+    registerForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      
+      const username = document.getElementById('registerUsername').value.trim();
+      const password = document.getElementById('registerPassword').value;
+      const confirmPassword = document.getElementById('confirmPassword').value;
+      
+      if (!username || !password || !confirmPassword) {
+        showError('请填写所有字段');
+        return;
+      }
+      
+      if (password !== confirmPassword) {
+        showError('两次输入的密码不一致');
+        return;
+      }
+      
+      if (password.length < 4) {
+        showError('密码长度至少为4位');
+        return;
+      }
+      
+      try {
+        const response = await fetch(`${API_BASE}/api/register`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ username, password })
+        });
+        
+        const data = await response.json();
+        
+        if (!response.ok) {
+          showError(data.message || '注册失败');
+          return;
+        }
+        
+        errorMessage.classList.remove('error-message', 'hidden');
+        errorMessage.classList.add('success-message');
+        errorMessage.textContent = '注册成功！请用新账号登录';
+        switchForm();
+        
+        setTimeout(() => {
+          errorMessage.classList.remove('success-message');
+          errorMessage.classList.add('error-message', 'hidden');
+        }, 3000);
+      } catch (error) {
+        showError('网络错误，请稍后重试');
+        console.error('Register error:', error);
+      }
+    });
+
+    const token = localStorage.getItem('token');
+    if (token) {
+      fetch(`${API_BASE}/api/user`, {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      }).then(response => {
+        if (response.ok) {
+          window.location.href = 'home.html';
+        }
+      }).catch(() => {});
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>星际快递员 - 游戏中</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="stars" id="stars"></div>
+  
+  <nav class="navbar">
+    <div class="container">
+      <div class="navbar-brand">星际快递员</div>
+      <div class="navbar-nav">
+        <a href="home.html">主页</a>
+        <a href="leaderboard.html">排行榜</a>
+        <div class="user-info">
+          <span class="user-name" id="userName">用户</span>
+          <button class="btn-logout" id="logoutBtn">退出登录</button>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <div class="game-container">
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+    
+    <div class="game-info">
+      <div class="info-item">
+        <div class="label">状态</div>
+        <div class="value" id="gameStatus">取快递</div>
+      </div>
+      <div class="info-item">
+        <div class="label">燃料</div>
+        <div class="fuel-bar-container">
+          <div class="fuel-bar" id="fuelBar" style="width: 100%;"></div>
+        </div>
+        <div class="value" id="fuelValue">100%</div>
+      </div>
+      <div class="info-item">
+        <div class="label">携带快递</div>
+        <div class="value" id="hasPackage">否</div>
+      </div>
+    </div>
+    
+    <div class="skills-container">
+      <div class="skill-item" id="skill1">
+        <span class="skill-key">1</span>
+        <div class="skill-name">加速</div>
+        <div class="cooldown-timer" id="skill1Cooldown"></div>
+      </div>
+      <div class="skill-item" id="skill2">
+        <span class="skill-key">2</span>
+        <div class="skill-name">破坏</div>
+        <div class="cooldown-timer" id="skill2Cooldown"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="game-over-modal hidden" id="gameOverModal">
+    <div class="modal-content" id="modalContent">
+      <h2 id="modalTitle">游戏结束</h2>
+      <p id="modalMessage">你的飞船被陨石击中了！</p>
+      <div class="modal-buttons">
+        <button class="btn btn-primary" id="retryBtn">再来一次</button>
+        <button class="btn btn-secondary" id="homeBtn">返回主页</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '';
+    const token = localStorage.getItem('token');
+    
+    if (!token) {
+      window.location.href = 'index.html';
+    }
+
+    function createStars() {
+      const starsContainer = document.getElementById('stars');
+      for (let i = 0; i < 100; i++) {
+        const star = document.createElement('div');
+        star.className = 'star';
+        star.style.left = Math.random() * 100 + '%';
+        star.style.top = Math.random() * 100 + '%';
+        star.style.width = Math.random() * 3 + 1 + 'px';
+        star.style.height = star.style.width;
+        star.style.animationDelay = Math.random() * 2 + 's';
+        starsContainer.appendChild(star);
+      }
+    }
+
+    createStars();
+
+    async function loadUserInfo() {
+      try {
+        const response = await fetch(`${API_BASE}/api/user`, {
+          headers: {
+            'Authorization': `Bearer ${token}`
+          }
+        });
+        
+        if (!response.ok) {
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          window.location.href = 'index.html';
+          return;
+        }
+        
+        const user = await response.json();
+        document.getElementById('userName').textContent = user.username;
+      } catch (error) {
+        const savedUser = localStorage.getItem('user');
+        if (savedUser) {
+          const user = JSON.parse(savedUser);
+          document.getElementById('userName').textContent = user.username;
+        }
+      }
+    }
+
+    loadUserInfo();
+
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      window.location.href = 'index.html';
+    });
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const gameState = {
+      running: true,
+      hasPackage: false,
+      fuel: 100,
+      maxFuel: 100,
+      speedBoost: false,
+      speedBoostCooldown: 0,
+      destroyCooldown: 0,
+      skill1OnCooldown: false,
+      skill2OnCooldown: false
+    };
+
+    const player = {
+      x: 400,
+      y: 550,
+      size: 20,
+      speed: 3,
+      baseSpeed: 3,
+      boostedSpeed: 6,
+      color: '#00d4ff'
+    };
+
+    const keys = {
+      ArrowUp: false,
+      ArrowDown: false,
+      ArrowLeft: false,
+      ArrowRight: false,
+      w: false,
+      a: false,
+      s: false,
+      d: false
+    };
+
+    let asteroids = [];
+    let blackHoles = [];
+    let fuels = [];
+    let package = null;
+    let target = null;
+
+    function generatePosition(minX, maxX, minY, maxY, excludeAreas = []) {
+      let attempts = 0;
+      while (attempts < 100) {
+        const x = minX + Math.random() * (maxX - minX);
+        const y = minY + Math.random() * (maxY - minY);
+        
+        let valid = true;
+        for (const area of excludeAreas) {
+          const dist = Math.sqrt((x - area.x) ** 2 + (y - area.y) ** 2);
+          if (dist < (area.radius || 50)) {
+            valid = false;
+            break;
+          }
+        }
+        
+        if (valid) return { x, y };
+        attempts++;
+      }
+      return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+    }
+
+    function initGame() {
+      gameState.running = true;
+      gameState.hasPackage = false;
+      gameState.fuel = 100;
+      gameState.speedBoost = false;
+      gameState.speedBoostCooldown = 0;
+      gameState.destroyCooldown = 0;
+      gameState.skill1OnCooldown = false;
+      gameState.skill2OnCooldown = false;
+      
+      player.x = 400;
+      player.y = 550;
+      player.speed = player.baseSpeed;
+      
+      asteroids = [];
+      blackHoles = [];
+      fuels = [];
+      
+      const excludeAreas = [
+        { x: player.x, y: player.y, radius: 80 },
+        { x: 100, y: 100, radius: 60 },
+        { x: 700, y: 100, radius: 60 }
+      ];
+      
+      for (let i = 0; i < 15; i++) {
+        const pos = generatePosition(50, 750, 50, 550, excludeAreas);
+        const asteroid = {
+          x: pos.x,
+          y: pos.y,
+          size: 15 + Math.random() * 20,
+          color: '#8b4513'
+        };
+        asteroids.push(asteroid);
+        excludeAreas.push({ x: asteroid.x, y: asteroid.y, radius: asteroid.size + 15 });
+      }
+      
+      for (let i = 0; i < 5; i++) {
+        const pos = generatePosition(100, 700, 100, 500, excludeAreas);
+        const hole = {
+          x: pos.x,
+          y: pos.y,
+          size: 25 + Math.random() * 15,
+          color: '#1a0033',
+          rotation: 0
+        };
+        blackHoles.push(hole);
+        excludeAreas.push({ x: hole.x, y: hole.y, radius: hole.size + 30 });
+      }
+      
+      for (let i = 0; i < 8; i++) {
+        const pos = generatePosition(50, 750, 50, 550, excludeAreas);
+        fuels.push({
+          x: pos.x,
+          y: pos.y,
+          size: 12,
+          color: '#4dffa6',
+          value: 20
+        });
+        excludeAreas.push({ x: pos.x, y: pos.y, radius: 30 });
+      }
+      
+      package = {
+        x: 100,
+        y: 100,
+        size: 18,
+        color: '#ffaa00'
+      };
+      
+      target = {
+        x: 700,
+        y: 100,
+        size: 30,
+        color: '#ff6b9d'
+      };
+      
+      updateUI();
+      document.getElementById('gameOverModal').classList.add('hidden');
+    }
+
+    function drawPlayer() {
+      ctx.save();
+      ctx.translate(player.x, player.y);
+      
+      ctx.fillStyle = player.color;
+      ctx.beginPath();
+      ctx.moveTo(0, -player.size);
+      ctx.lineTo(-player.size * 0.8, player.size * 0.6);
+      ctx.lineTo(player.size * 0.8, player.size * 0.6);
+      ctx.closePath();
+      ctx.fill();
+      
+      if (keys.ArrowUp || keys.w || keys.ArrowDown || keys.s || 
+          keys.ArrowLeft || keys.a || keys.ArrowRight || keys.d) {
+        const flameSize = 5 + Math.random() * 5;
+        ctx.fillStyle = '#ff6b00';
+        ctx.beginPath();
+        ctx.moveTo(-6, player.size * 0.5);
+        ctx.lineTo(0, player.size * 0.5 + flameSize);
+        ctx.lineTo(6, player.size * 0.5);
+        ctx.closePath();
+        ctx.fill();
+      }
+      
+      if (gameState.hasPackage) {
+        ctx.fillStyle = package.color;
+        ctx.fillRect(-8, -player.size - 15, 16, 12);
+      }
+      
+      if (gameState.speedBoost) {
+        ctx.strokeStyle = '#00d4ff';
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 0.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, player.size + 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      
+      ctx.restore();
+    }
+
+    function drawAsteroids() {
+      asteroids.forEach(asteroid => {
+        ctx.fillStyle = asteroid.color;
+        ctx.beginPath();
+        ctx.arc(asteroid.x, asteroid.y, asteroid.size, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+        ctx.beginPath();
+        ctx.arc(asteroid.x - asteroid.size * 0.3, asteroid.y - asteroid.size * 0.3, asteroid.size * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(asteroid.x + asteroid.size * 0.2, asteroid.y + asteroid.size * 0.2, asteroid.size * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    function drawBlackHoles() {
+      blackHoles.forEach(hole => {
+        hole.rotation += 0.02;
+        
+        const gradient = ctx.createRadialGradient(
+          hole.x, hole.y, 0,
+          hole.x, hole.y, hole.size
+        );
+        gradient.addColorStop(0, '#000000');
+        gradient.addColorStop(0.5, '#1a0033');
+        gradient.addColorStop(1, '#7b2cbf');
+        
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.arc(hole.x, hole.y, hole.size, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.save();
+        ctx.translate(hole.x, hole.y);
+        ctx.rotate(hole.rotation);
+        
+        ctx.strokeStyle = '#7b2cbf';
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 0.6;
+        
+        for (let i = 0; i < 3; i++) {
+          ctx.beginPath();
+          ctx.arc(0, 0, hole.size + 5 + i * 5, 0, Math.PI * 1.5);
+          ctx.stroke();
+        }
+        
+        ctx.globalAlpha = 1;
+        ctx.restore();
+      });
+    }
+
+    function drawFuels() {
+      fuels.forEach(fuel => {
+        ctx.fillStyle = fuel.color;
+        ctx.beginPath();
+        ctx.arc(fuel.x, fuel.y, fuel.size, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+        ctx.beginPath();
+        ctx.arc(fuel.x - 3, fuel.y - 3, 3, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.fillStyle = '#000';
+        ctx.font = 'bold 10px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('F', fuel.x, fuel.y);
+      });
+    }
+
+    function drawPackage() {
+      if (!gameState.hasPackage && package) {
+        ctx.fillStyle = package.color;
+        ctx.fillRect(package.x - package.size/2, package.y - package.size/2, package.size, package.size);
+        
+        ctx.strokeStyle = '#cc8800';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(package.x - package.size/2, package.y);
+        ctx.lineTo(package.x + package.size/2, package.y);
+        ctx.moveTo(package.x, package.y - package.size/2);
+        ctx.lineTo(package.x, package.y + package.size/2);
+        ctx.stroke();
+        
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 10px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('快递', package.x, package.y);
+      }
+    }
+
+    function drawTarget() {
+      if (target && gameState.hasPackage) {
+        ctx.save();
+        ctx.translate(target.x, target.y);
+        
+        const pulse = Math.sin(Date.now() / 200) * 5;
+        
+        ctx.strokeStyle = target.color;
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = 0.5 + pulse / 20;
+        ctx.beginPath();
+        ctx.arc(0, 0, target.size + pulse, 0, Math.PI * 2);
+        ctx.stroke();
+        
+        ctx.globalAlpha = 1;
+        
+        ctx.fillStyle = target.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -15);
+        ctx.lineTo(10, 5);
+        ctx.lineTo(0, 15);
+        ctx.lineTo(-10, 5);
+        ctx.closePath();
+        ctx.fill();
+        
+        ctx.fillStyle = '#fff';
+        ctx.globalAlpha = 0.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, 5, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.globalAlpha = 1;
+        ctx.restore();
+      }
+    }
+
+    function checkCollision(obj1, obj2) {
+      const dist = Math.sqrt((obj1.x - obj2.x) ** 2 + (obj1.y - obj2.y) ** 2);
+      const minDist = (obj1.size || 10) + (obj2.size || 10);
+      return dist < minDist;
+    }
+
+    function updatePlayer() {
+      let moved = false;
+      const speed = player.speed;
+      
+      if (keys.ArrowUp || keys.w) {
+        if (player.y - speed > player.size) {
+          player.y -= speed;
+          moved = true;
+        }
+      }
+      if (keys.ArrowDown || keys.s) {
+        if (player.y + speed < canvas.height - player.size) {
+          player.y += speed;
+          moved = true;
+        }
+      }
+      if (keys.ArrowLeft || keys.a) {
+        if (player.x - speed > player.size) {
+          player.x -= speed;
+          moved = true;
+        }
+      }
+      if (keys.ArrowRight || keys.d) {
+        if (player.x + speed < canvas.width - player.size) {
+          player.x += speed;
+          moved = true;
+        }
+      }
+      
+      if (moved) {
+        const fuelCost = gameState.speedBoost ? 0.4 : 0.2;
+        gameState.fuel = Math.max(0, gameState.fuel - fuelCost);
+        updateUI();
+        
+        if (gameState.fuel <= 0) {
+          endGame(false, '燃料耗尽！飞船失去动力...');
+        }
+      }
+    }
+
+    function checkGameCollisions() {
+      for (const asteroid of asteroids) {
+        if (checkCollision(player, asteroid)) {
+          endGame(false, '你的飞船撞上了陨石！');
+          return;
+        }
+      }
+      
+      for (const hole of blackHoles) {
+        if (checkCollision(player, hole)) {
+          endGame(false, '你的飞船被黑洞吞噬了！');
+          return;
+        }
+      }
+      
+      for (let i = fuels.length - 1; i >= 0; i--) {
+        if (checkCollision(player, fuels[i])) {
+          gameState.fuel = Math.min(gameState.maxFuel, gameState.fuel + fuels[i].value);
+          fuels.splice(i, 1);
+          updateUI();
+        }
+      }
+      
+      if (!gameState.hasPackage && package) {
+        if (checkCollision(player, package)) {
+          gameState.hasPackage = true;
+          updateUI();
+        }
+      }
+      
+      if (gameState.hasPackage && target) {
+        if (checkCollision(player, target)) {
+          endGame(true, '配送成功！快递已送达！');
+        }
+      }
+    }
+
+    function useSkill1() {
+      if (gameState.skill1OnCooldown) return;
+      
+      gameState.speedBoost = true;
+      player.speed = player.boostedSpeed;
+      gameState.skill1OnCooldown = true;
+      
+      document.getElementById('skill1').classList.add('on-cooldown', 'active');
+      
+      setTimeout(() => {
+        gameState.speedBoost = false;
+        player.speed = player.baseSpeed;
+        document.getElementById('skill1').classList.remove('active');
+      }, 2000);
+      
+      let cooldown = 1;
+      const interval = setInterval(() => {
+        cooldown -= 0.1;
+        document.getElementById('skill1Cooldown').textContent = cooldown.toFixed(1) + 's';
+        if (cooldown <= 0) {
+          clearInterval(interval);
+          document.getElementById('skill1Cooldown').textContent = '';
+          document.getElementById('skill1').classList.remove('on-cooldown');
+          gameState.skill1OnCooldown = false;
+        }
+      }, 100);
+    }
+
+    function useSkill2() {
+      if (gameState.skill2OnCooldown) return;
+      
+      gameState.skill2OnCooldown = true;
+      document.getElementById('skill2').classList.add('on-cooldown', 'active');
+      
+      const destroyRadius = 120;
+      
+      asteroids = asteroids.filter(asteroid => {
+        const dist = Math.sqrt((player.x - asteroid.x) ** 2 + (player.y - asteroid.y) ** 2);
+        return dist > destroyRadius;
+      });
+      
+      blackHoles = blackHoles.filter(hole => {
+        const dist = Math.sqrt((player.x - hole.x) ** 2 + (player.y - hole.y) ** 2);
+        return dist > destroyRadius;
+      });
+      
+      setTimeout(() => {
+        document.getElementById('skill2').classList.remove('active');
+      }, 300);
+      
+      let cooldown = 1;
+      const interval = setInterval(() => {
+        cooldown -= 0.1;
+        document.getElementById('skill2Cooldown').textContent = cooldown.toFixed(1) + 's';
+        if (cooldown <= 0) {
+          clearInterval(interval);
+          document.getElementById('skill2Cooldown').textContent = '';
+          document.getElementById('skill2').classList.remove('on-cooldown');
+          gameState.skill2OnCooldown = false;
+        }
+      }, 100);
+    }
+
+    function updateUI() {
+      const fuelPercent = (gameState.fuel / gameState.maxFuel) * 100;
+      document.getElementById('fuelBar').style.width = fuelPercent + '%';
+      document.getElementById('fuelValue').textContent = Math.round(fuelPercent) + '%';
+      
+      document.getElementById('hasPackage').textContent = gameState.hasPackage ? '是' : '否';
+      document.getElementById('gameStatus').textContent = gameState.hasPackage ? '送快递' : '取快递';
+    }
+
+    async function endGame(success, message) {
+      gameState.running = false;
+      
+      const modal = document.getElementById('gameOverModal');
+      const modalContent = document.getElementById('modalContent');
+      const modalTitle = document.getElementById('modalTitle');
+      const modalMessage = document.getElementById('modalMessage');
+      
+      if (success) {
+        modalContent.classList.remove('failure');
+        modalContent.classList.add('success');
+        modalTitle.textContent = '配送成功！';
+        modalMessage.textContent = message;
+        
+        try {
+          await fetch(`${API_BASE}/api/game/complete`, {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${token}`,
+              'Content-Type': 'application/json'
+            }
+          });
+        } catch (error) {
+          console.error('更新配送次数失败:', error);
+        }
+      } else {
+        modalContent.classList.remove('success');
+        modalContent.classList.add('failure');
+        modalTitle.textContent = '配送失败';
+        modalMessage.textContent = message;
+      }
+      
+      modal.classList.remove('hidden');
+    }
+
+    function gameLoop() {
+      if (!gameState.running) {
+        requestAnimationFrame(gameLoop);
+        return;
+      }
+      
+      ctx.fillStyle = 'rgba(12, 12, 30, 0.3)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      
+      updatePlayer();
+      checkGameCollisions();
+      
+      drawAsteroids();
+      drawBlackHoles();
+      drawFuels();
+      drawPackage();
+      drawTarget();
+      drawPlayer();
+      
+      requestAnimationFrame(gameLoop);
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key in keys) {
+        keys[e.key] = true;
+        e.preventDefault();
+      }
+      
+      if (e.key === '1') {
+        useSkill1();
+      }
+      if (e.key === '2') {
+        useSkill2();
+      }
+    });
+
+    document.addEventListener('keyup', (e) => {
+      if (e.key in keys) {
+        keys[e.key] = false;
+      }
+    });
+
+    document.getElementById('retryBtn').addEventListener('click', () => {
+      initGame();
+    });
+
+    document.getElementById('homeBtn').addEventListener('click', () => {
+      window.location.href = 'home.html';
+    });
+
+    initGame();
+    gameLoop();
+  </script>
+</body>
+</html>
