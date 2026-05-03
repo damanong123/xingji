@@ -179,9 +179,15 @@
           return;
         }
         
-        localStorage.setItem('token', data.token);
-        localStorage.setItem('user', JSON.stringify(data.user));
-        window.location.href = 'home.html';
+        errorMessage.classList.remove('error-message', 'hidden');
+        errorMessage.classList.add('success-message');
+        errorMessage.textContent = '注册成功！请用新账号登录';
+        switchForm();
+        
+        setTimeout(() => {
+          errorMessage.classList.remove('success-message');
+          errorMessage.classList.add('error-message', 'hidden');
+        }, 3000);
       } catch (error) {
         showError('网络错误，请稍后重试');
         console.error('Register error:', error);

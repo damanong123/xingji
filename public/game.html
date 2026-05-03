@@ -216,25 +216,27 @@
       
       for (let i = 0; i < 15; i++) {
         const pos = generatePosition(50, 750, 50, 550, excludeAreas);
-        asteroids.push({
+        const asteroid = {
           x: pos.x,
           y: pos.y,
           size: 15 + Math.random() * 20,
           color: '#8b4513'
-        });
-        excludeAreas.push({ x: pos.x, y: pos.y, radius: 40 });
+        };
+        asteroids.push(asteroid);
+        excludeAreas.push({ x: asteroid.x, y: asteroid.y, radius: asteroid.size + 15 });
       }
       
       for (let i = 0; i < 5; i++) {
         const pos = generatePosition(100, 700, 100, 500, excludeAreas);
-        blackHoles.push({
+        const hole = {
           x: pos.x,
           y: pos.y,
           size: 25 + Math.random() * 15,
           color: '#1a0033',
           rotation: 0
-        });
-        excludeAreas.push({ x: pos.x, y: pos.y, radius: 50 });
+        };
+        blackHoles.push(hole);
+        excludeAreas.push({ x: hole.x, y: hole.y, radius: hole.size + 30 });
       }
       
       for (let i = 0; i < 8; i++) {
