@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>星际快递员 - 主页</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="stars" id="stars"></div>
+  
+  <nav class="navbar">
+    <div class="container">
+      <div class="navbar-brand">星际快递员</div>
+      <div class="navbar-nav">
+        <a href="home.html" class="active">主页</a>
+        <a href="leaderboard.html">排行榜</a>
+        <div class="user-info">
+          <span class="user-name" id="userName">用户</span>
+          <button class="btn-logout" id="logoutBtn">退出登录</button>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <div class="container">
+    <div class="home-content">
+      <h1>欢迎回来，快递员！</h1>
+      
+      <div class="stats-card">
+        <h2>我的数据</h2>
+        <div class="stats-grid">
+          <div class="stat-item">
+            <div class="label">累计配送次数</div>
+            <div class="value" id="deliveriesCount">0</div>
+          </div>
+          <div class="stat-item">
+            <div class="label">当前等级</div>
+            <div class="value" id="levelValue">1</div>
+          </div>
+          <div class="stat-item" style="grid-column: span 2;">
+            <div class="label">当前称号</div>
+            <div class="title-badge" id="titleBadge">实习生</div>
+          </div>
+        </div>
+      </div>
+
+      <button class="btn-start" id="startGameBtn">开始配送</button>
+      
+      <div class="instructions">
+        <h3>游戏说明</h3>
+        <ul>
+          <li><strong>方向键/WASD</strong>：控制飞船移动</li>
+          <li><strong>按 1</strong>：加速（消耗2倍燃料）</li>
+          <li><strong>按 2</strong>：破坏周围障碍物（清除陨石和黑洞）</li>
+          <li>收集快递包裹，送到目标点完成配送</li>
+          <li>收集燃料罐补充能量</li>
+          <li>躲避陨石和黑洞，否则游戏结束</li>
+          <li>燃料耗尽游戏结束</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '';
+    const token = localStorage.getItem('token');
+    
+    if (!token) {
+      window.location.href = 'index.html';
+    }
+
+    function createStars() {
+      const starsContainer = document.getElementById('stars');
+      for (let i = 0; i < 100; i++) {
+        const star = document.createElement('div');
+        star.className = 'star';
+        star.style.left = Math.random() * 100 + '%';
+        star.style.top = Math.random() * 100 + '%';
+        star.style.width = Math.random() * 3 + 1 + 'px';
+        star.style.height = star.style.width;
+        star.style.animationDelay = Math.random() * 2 + 's';
+        starsContainer.appendChild(star);
+      }
+    }
+
+    createStars();
+
+    async function loadUserInfo() {
+      try {
+        const response = await fetch(`${API_BASE}/api/user`, {
+          headers: {
+            'Authorization': `Bearer ${token}`
+          }
+        });
+        
+        if (!response.ok) {
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          window.location.href = 'index.html';
+          return;
+        }
+        
+        const user = await response.json();
+        localStorage.setItem('user', JSON.stringify(user));
+        
+        document.getElementById('userName').textContent = user.username;
+        document.getElementById('deliveriesCount').textContent = user.deliveries;
+        document.getElementById('levelValue').textContent = user.level;
+        document.getElementById('titleBadge').textContent = user.title;
+        
+      } catch (error) {
+        console.error('加载用户信息失败:', error);
+        const savedUser = localStorage.getItem('user');
+        if (savedUser) {
+          const user = JSON.parse(savedUser);
+          document.getElementById('userName').textContent = user.username;
+          document.getElementById('deliveriesCount').textContent = user.deliveries;
+          document.getElementById('levelValue').textContent = user.level;
+          document.getElementById('titleBadge').textContent = user.title;
+        }
+      }
+    }
+
+    loadUserInfo();
+
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      window.location.href = 'index.html';
+    });
+
+    document.getElementById('startGameBtn').addEventListener('click', () => {
+      window.location.href = 'game.html';
+    });
+  </script>
+</body>
+</html>
